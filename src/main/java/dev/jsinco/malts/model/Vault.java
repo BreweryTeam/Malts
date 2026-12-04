@@ -281,7 +281,8 @@ public class Vault implements MaltsInventory {
      * @return true if the player was added, false if the player was already trusted or the trust cap was reached
      */
     public boolean addTrusted(UUID uuid) {
-        int cap = CONFIG.vaults().trustCap();
+        MaltsPlayer owner = DataSource.getInstance().cachedObject(this.key.owner(), MaltsPlayer.class);
+        int cap = owner != null ? owner.getTrustCapacity() : CONFIG.vaults().trustCap();
         VaultTrustPlayerEvent event = new VaultTrustPlayerEvent(this, EventAction.ADD, uuid, !Bukkit.isPrimaryThread());
         event.setCancelled(trustedPlayers.size() >= cap);
 
