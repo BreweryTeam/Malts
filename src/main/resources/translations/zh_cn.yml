@@ -49,6 +49,8 @@ vaults:
     - ''
     - '<gray>借用者 <aqua>{name}'
     - '<gray>{date} <dark_gray>({timeAgo}前)'
+  borrowedRemovableLore:
+    - '<dark_gray>按两次 <key:key.drop> 以移除'
 
 gui:
   firstPage: 你已经在第一页了。

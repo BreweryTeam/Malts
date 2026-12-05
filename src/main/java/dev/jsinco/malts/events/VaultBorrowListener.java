@@ -38,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class VaultBorrowListener implements Listener {
 
     private static final Lang LANG = ConfigManager.get(Lang.class);
-    private static final String ADMIN_PERMISSION = "malts.admin";
+    private static final String REMOVE_OTHER_PERMISSION = "malts.removeborrowed.other";
     private static final long REMOVE_CONFIRM_MILLIS = 1500;
     private static final int OFFHAND_SLOT = 40;
 
@@ -70,7 +70,7 @@ public class VaultBorrowListener implements Listener {
             handlePlaceholderClick(event, player, vault, top);
         } else if (vault.isLockActive()) {
             event.setCancelled(true);
-            handleBorrow(event, player, top);
+            handleBorrow(event, player, vault, top);
         }
 
         if (event.isCancelled()) {
@@ -95,15 +95,15 @@ public class VaultBorrowListener implements Listener {
     // Before the log listener snapshots contents so refreshed lore isn't logged as a change
     @EventHandler(priority = EventPriority.LOWEST)
     public void onVaultOpen(InventoryOpenEvent event) {
-        if (event.getInventory().getHolder(false) instanceof Vault) {
-            BorrowedItems.refreshLore(event.getInventory());
+        if (event.getInventory().getHolder(false) instanceof Vault vault && event.getPlayer() instanceof Player player) {
+            BorrowedItems.refreshLore(event.getInventory(), canRemovePlaceholders(player, vault));
         } else {
             purge(event.getInventory());
         }
         purge(event.getPlayer().getInventory());
     }
 
-    private void handleBorrow(InventoryClickEvent event, Player player, Inventory top) {
+    private void handleBorrow(InventoryClickEvent event, Player player, Vault vault, Inventory top) {
         ItemStack current = event.getCurrentItem();
         if (current == null || current.isEmpty()) {
             return;
@@ -120,7 +120,7 @@ public class VaultBorrowListener implements Listener {
         }
 
         ItemStack real = current.clone();
-        top.setItem(event.getSlot(), BorrowedItems.borrow(real, player));
+        top.setItem(event.getSlot(), BorrowedItems.borrow(real, player, canRemovePlaceholders(player, vault)));
 
         if (hotbarSlot >= 0) {
             playerInventory.setItem(hotbarSlot, real);
@@ -144,7 +144,7 @@ public class VaultBorrowListener implements Listener {
                 player.getInventory().setItem(hotbarSlot, hotbarItem);
             }
         } else if (event.getClick() == ClickType.DROP || event.getClick() == ClickType.CONTROL_DROP) {
-            if (!vault.isLockActive() && (vault.getOwner().equals(player.getUniqueId()) || player.hasPermission(ADMIN_PERMISSION))) {
+            if (canRemovePlaceholders(player, vault)) {
                 confirmRemoval(player, vault, top, slot);
             }
         } else if (event.getClick() != ClickType.MIDDLE && BorrowedItems.canReturn(player.getItemOnCursor(), placeholder, player, top)) {
@@ -186,6 +186,10 @@ public class VaultBorrowListener implements Listener {
         }
         pendingRemovals.put(player.getUniqueId(), new PendingRemoval(vault.getKey(), slot, now));
         LANG.actionBarEntry(l -> l.vaults().confirmRemoveBorrowed(), player);
+    }
+
+    private static boolean canRemovePlaceholders(Player player, Vault vault) {
+        return vault.getOwner().equals(player.getUniqueId()) || player.hasPermission(REMOVE_OTHER_PERMISSION);
     }
 
     private static int hotbarSlot(InventoryClickEvent event) {

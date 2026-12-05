@@ -49,6 +49,8 @@ vaults:
     - ''
     - '<gray>Borrowed by <aqua>{name}'
     - '<gray>{date} <dark_gray>({timeAgo} ago)'
+  borrowedRemovableLore:
+    - '<dark_gray>Press <key:key.drop> twice to remove'
 
 gui:
   firstPage: You are on the first page.

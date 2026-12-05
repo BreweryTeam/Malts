@@ -42,6 +42,7 @@ permissions:
       malts.command.*: true
       malts.mod: true
       malts.bypass.*: true
+      malts.removeborrowed.other: true
   malts.mod:
     description: A permission node for Malts intended for staff members. Also allows a player to open a vault at the same time as another player.
     default: op
@@ -96,4 +97,7 @@ permissions:
     default: op
   malts.override.trustcap:
     description: Allows for changing the vault trust cap of a specific player beyond or below the configured limit.
+    default: op
+  malts.removeborrowed.other:
+    description: Allows a player to remove borrowed item placeholders from other players' vaults, locked or unlocked.
     default: op

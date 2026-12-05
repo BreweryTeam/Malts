@@ -84,6 +84,7 @@ public class Lang extends OkaeriFile {
         private String confirmRemoveBorrowed;
         private String borrowedDateFormat;
         private List<String> borrowedLore;
+        private List<String> borrowedRemovableLore;
     }
 
     @Getter

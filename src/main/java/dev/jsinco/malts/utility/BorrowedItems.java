@@ -43,6 +43,7 @@ public final class BorrowedItems {
     private static final Lang LANG = ConfigManager.get(Lang.class);
     private static final List<String> DEFAULT_LORE = List.of("", "<gray>Borrowed by <aqua>{name}", "<gray>{date} <dark_gray>({timeAgo} ago)");
     private static final String DEFAULT_DATE_FORMAT = "yyyy-MM-dd HH:mm";
+    private static final List<String> DEFAULT_REMOVABLE_LORE = List.of("<dark_gray>Press <key:key.drop> twice to remove");
 
     // On placeholders
     public static final NamespacedKey PLACEHOLDER = Util.namespacedKey("borrowed_placeholder");
@@ -145,7 +146,7 @@ public final class BorrowedItems {
     }
 
     // Creates the placeholder that stays in the vault while the item is borrowed
-    public static ItemStack borrow(ItemStack real, Player borrower) {
+    public static ItemStack borrow(ItemStack real, Player borrower, boolean removable) {
         String id = UUID.randomUUID().toString();
         ItemMeta source = real.getItemMeta();
 
@@ -194,7 +195,7 @@ public final class BorrowedItems {
         if (tooltip != null) {
             placeholder.setData(DataComponentTypes.TOOLTIP_DISPLAY, tooltip);
         }
-        refreshLore(placeholder);
+        refreshLore(placeholder, removable);
         return placeholder;
     }
 
@@ -239,15 +240,15 @@ public final class BorrowedItems {
         return material != null && material.isItem() && !material.isAir() ? material : null;
     }
 
-    public static void refreshLore(Inventory inventory) {
+    public static void refreshLore(Inventory inventory, boolean removable) {
         for (ItemStack item : inventory.getContents()) {
             if (isPlaceholder(item)) {
-                refreshLore(item);
+                refreshLore(item, removable);
             }
         }
     }
 
-    public static void refreshLore(ItemStack placeholder) {
+    public static void refreshLore(ItemStack placeholder, boolean removable) {
         placeholder.editMeta(meta -> {
             PersistentDataContainer pdc = meta.getPersistentDataContainer();
             String name = pdc.getOrDefault(BORROWER_NAME, PersistentDataType.STRING, "?");
@@ -264,6 +265,10 @@ public final class BorrowedItems {
                     Couple.of("{timeAgo}", timeAgo(borrowedAt))
             );
             lore.addAll(Text.mmlNoItalic(lines));
+            if (removable) {
+                List<String> removableLore = LANG.vaults().borrowedRemovableLore();
+                lore.addAll(Text.mmlNoItalic(removableLore != null ? removableLore : DEFAULT_REMOVABLE_LORE));
+            }
             meta.lore(lore);
         });
     }
