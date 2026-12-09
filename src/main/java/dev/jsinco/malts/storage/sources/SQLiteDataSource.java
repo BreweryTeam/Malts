@@ -135,7 +135,7 @@ public class SQLiteDataSource extends DataSource {
 
     @Override
     public CompletableFuture<Void> saveVault(Vault vault) {
-        return Executors.supplyAsyncWithSQLException(() -> {
+        return Executors.supplyAsyncPropagatingSQLException(() -> {
             try (Connection connection = this.connection()) {
                 PreparedStatement statement = connection.prepareStatement(
                         this.getStatement("vaults/sqlite/insert_or_update_vault.sql")

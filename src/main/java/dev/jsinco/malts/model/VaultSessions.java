@@ -186,8 +186,8 @@ public final class VaultSessions {
                 }
 
                 Runnable join = () -> {
-                    VaultSession.JoinResult result = session.join(player);
-                    if (result == VaultSession.JoinResult.ALREADY_OPEN) {
+                    VaultSession.JoinResult result = session.join(player, vault);
+                    if (result == VaultSession.JoinResult.ALREADY_OPEN || result == VaultSession.JoinResult.OCCUPIED) {
                         lang.entry(l -> l.vaults().alreadyOpen(), player);
                     } else if (result == VaultSession.JoinResult.CLOSING) {
                         lang.entry(l -> l.vaults().databaseBusy(), player);
@@ -242,6 +242,9 @@ public final class VaultSessions {
 
     // Closes every open vault for everyone viewing it, saves them all and stops vaults from being opened again
     public static void shutdown() {
+        for (VaultSession session : SESSIONS.values()) {
+            session.emptyForeignViews();
+        }
         if (autosaveTask != null) {
             autosaveTask.cancel();
             autosaveTask = null;

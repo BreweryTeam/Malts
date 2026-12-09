@@ -113,7 +113,7 @@ public class MariaDBDataSource extends DataSource {
 
     @Override
     public CompletableFuture<Void> saveVault(Vault vault) {
-        return Executors.supplyAsyncWithSQLException(() -> {
+        return Executors.supplyAsyncPropagatingSQLException(() -> {
             try (Connection connection = this.connection()) {
                 PreparedStatement statement = connection.prepareStatement(
                         this.getStatement("vaults/mysql/insert_or_update_vault.sql")
@@ -129,7 +129,7 @@ public class MariaDBDataSource extends DataSource {
                 Text.debug("Saved vault: " + vault.getOwner() + " #" + vault.getId());
             }
             return null;
-        });
+        }, null);
     }
 
     @Override

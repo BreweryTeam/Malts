@@ -38,7 +38,7 @@ public final class VaultSession {
     // All guarded by lock
     private final Map<UUID, Viewer> viewers = new LinkedHashMap<>();
     private Vault master;
-    private Vault pendingMeta;
+    private final List<Vault.MetaChanges> pendingMeta = new ArrayList<>();
     private int holds;
     private int pendingSaves;
     private boolean dirty;
@@ -65,7 +65,7 @@ public final class VaultSession {
     }
 
     public enum JoinResult {
-        OPENED, ALREADY_OPEN, CLOSING, FAILED
+        OPENED, ALREADY_OPEN, OCCUPIED, CLOSING, FAILED
     }
 
     VaultSession(VaultKey key) {
@@ -103,11 +103,11 @@ public final class VaultSession {
         lock.lock();
         try {
             master = vault;
-            if (pendingMeta != null) {
-                master.copyMetaFrom(pendingMeta);
-                pendingMeta = null;
+            for (Vault.MetaChanges changes : pendingMeta) {
+                master.applyMetaChanges(changes);
                 dirty = true;
             }
+            pendingMeta.clear();
         } finally {
             lock.unlock();
         }
@@ -187,6 +187,25 @@ public final class VaultSession {
         }
         if (task == null) {
             leave(player, viewer.view);
+        }
+    }
+
+    void emptyForeignViews() {
+        List<Viewer> current;
+        lock.lock();
+        try {
+            current = new ArrayList<>(viewers.values());
+        } finally {
+            lock.unlock();
+        }
+        for (Viewer viewer : current) {
+            try {
+                if (!Bukkit.isOwnedByCurrentRegion(viewer.player)) {
+                    viewer.view.getInventory().clear();
+                }
+            } catch (Throwable throwable) {
+                Text.error("Could not empty vault " + key.owner() + " #" + key.id() + " for " + viewer.player.getName(), throwable);
+            }
         }
     }
 
@@ -292,8 +311,8 @@ public final class VaultSession {
     }
 
     // Registers the player as a viewer and opens a fresh view for them
-    // (Consumes one hold, ust be called on the player's own thread)
-    JoinResult join(Player player) {
+    // (Consumes one hold, must be called on the player's own thread)
+    JoinResult join(Player player, Vault requested) {
         Vault view;
         lock.lock();
         try {
@@ -308,6 +327,14 @@ public final class VaultSession {
                 }
                 // Stale registration (the old view is no longer open)
                 viewers.remove(player.getUniqueId());
+            }
+            // The check done before scheduling this may be stale:
+            List<Player> others = new ArrayList<>(viewers.size());
+            for (Viewer viewer : viewers.values()) {
+                others.add(viewer.player);
+            }
+            if (!requested.canOpen(player, others).toBoolean()) {
+                return JoinResult.OCCUPIED;
             }
             BorrowedItems.refreshLore(master.getInventory());
             view = master.snapshot();
@@ -418,18 +445,22 @@ public final class VaultSession {
         viewer.view.getInventory().setContents(snapshot);
     }
 
-    // Applies the metadata of the given vault to the master copy and all open views
-    public void applyMeta(Vault source) {
-        Vault meta = source.snapshot();
+    // Applies metadata changes to the master copy and all open views
+    void applyMeta(Vault.MetaChanges changes) {
+        if (changes.isEmpty()) {
+            return;
+        }
+        Vault meta;
         List<Viewer> current;
         lock.lock();
         try {
             if (master == null) {
-                pendingMeta = meta;
+                pendingMeta.add(changes);
                 return;
             }
-            master.copyMetaFrom(meta);
+            master.applyMetaChanges(changes);
             dirty = true;
+            meta = master.snapshot();
             current = new ArrayList<>(viewers.values());
         } finally {
             lock.unlock();
@@ -452,8 +483,21 @@ public final class VaultSession {
             pendingSaves++;
             result = saveChain
                     .thenCompose(unused -> DataSource.getInstance().saveVault(snapshot))
-                    .exceptionally(throwable -> {
-                        Text.error("Failed to save vault " + key.owner() + " #" + key.id(), throwable);
+                    .handle((unused, throwable) -> {
+                        lock.lock();
+                        try {
+                            pendingSaves--;
+                            if (throwable != null) {
+                                // The database still has older contents: Stay dirty so this session is kept
+                                // (and not reloaded from the stale database) and the autosave should retry.
+                                dirty = true;
+                            }
+                        } finally {
+                            lock.unlock();
+                        }
+                        if (throwable != null) {
+                            Text.error("Failed to save vault " + key.owner() + " #" + key.id() + ", will retry", throwable);
+                        }
                         return null;
                     });
             saveChain = result;
@@ -461,15 +505,7 @@ public final class VaultSession {
             lock.unlock();
         }
 
-        result.whenComplete((unused, throwable) -> {
-            lock.lock();
-            try {
-                pendingSaves--;
-            } finally {
-                lock.unlock();
-            }
-            VaultSessions.tryRemove(this);
-        });
+        result.whenComplete((unused, throwable) -> VaultSessions.tryRemove(this));
         return result;
     }
 

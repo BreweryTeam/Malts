@@ -64,6 +64,20 @@ public final class Executors {
         }
     }
 
+    // Like supplyAsyncWithSQLException, but a failure completes the future exceptionally instead of with null (for callers that must know whether the write actually happened)
+    public static <U> CompletableFuture<U> supplyAsyncPropagatingSQLException(ExceptionUtil.ThrowingSQLExceptionWithReturn<U> supplier, Executor executor) {
+        try {
+            if (!Malts.isShutdown()) {
+                return executor != null
+                        ? CompletableFuture.supplyAsync(() -> ExceptionUtil.runWithSQLExceptionHandling(supplier), executor)
+                        : CompletableFuture.supplyAsync(() -> ExceptionUtil.runWithSQLExceptionHandling(supplier));
+            }
+            return CompletableFuture.completedFuture(ExceptionUtil.runWithSQLExceptionHandling(supplier));
+        } catch (Throwable throwable) { // e.g. the executor was already shut down
+            return CompletableFuture.failedFuture(throwable);
+        }
+    }
+
     // Synchronous
 
     public static ScheduledTask delayedSync(Location location, long delay, Runnable runnable) {

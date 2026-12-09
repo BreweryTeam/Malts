@@ -12,6 +12,7 @@ import dev.jsinco.malts.configuration.files.Config;
 import dev.jsinco.malts.configuration.files.Lang;
 import dev.jsinco.malts.utility.Text;
 import dev.jsinco.malts.utility.Util;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 import org.bukkit.Bukkit;
@@ -20,6 +21,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Type;
 import java.util.ArrayList;
@@ -61,6 +63,15 @@ public class Vault implements MaltsInventory {
     private List<UUID> trustedPlayers;
     private boolean locked;
 
+    @Getter(AccessLevel.NONE) @Setter(AccessLevel.NONE)
+    private String savedName;
+    @Getter(AccessLevel.NONE) @Setter(AccessLevel.NONE)
+    private Material savedIcon;
+    @Getter(AccessLevel.NONE) @Setter(AccessLevel.NONE)
+    private List<UUID> savedTrusted;
+    @Getter(AccessLevel.NONE) @Setter(AccessLevel.NONE)
+    private boolean savedLocked;
+
     public Vault(UUID owner, int id) {
         Preconditions.checkArgument(id > 0, "Vault ID must be greater than 0");
         this.key = VaultKey.of(owner, id);
@@ -71,6 +82,7 @@ public class Vault implements MaltsInventory {
         int size = CONFIG.vaults().size();
 
         this.inventory = Bukkit.createInventory(this, size, Text.mm(customName));
+        markMetaSaved();
     }
 
     public Vault(UUID owner, int id, ItemStack[] items) {
@@ -87,6 +99,7 @@ public class Vault implements MaltsInventory {
         if (items != null) {
             inventory.setContents(items);
         }
+        markMetaSaved();
     }
 
     public Vault(UUID owner, int id, String encodedInventory, String customName, Material icon, String trustedPlayers, boolean locked) {
@@ -109,6 +122,7 @@ public class Vault implements MaltsInventory {
         if (items != null) {
             inventory.setContents(items);
         }
+        markMetaSaved();
     }
 
     public String encodeInventory() {
@@ -279,14 +293,62 @@ public class Vault implements MaltsInventory {
      * while someone has it open neither reverts their items nor gets reverted when they close it.
      */
     public CompletableFuture<Void> saveMeta() {
+        // Only what was changed on this object is applied, so a copy loaded before someone else's edit doesn't revert it
+        MetaChanges changes = this.metaChanges();
+        this.markMetaSaved();
         return VaultSessions.acquire(this.key).thenCompose(session -> {
             try {
-                session.applyMeta(this);
+                session.applyMeta(changes);
                 return session.save();
             } finally {
                 session.release();
             }
         });
+    }
+
+    // Metadata fields changed since this object was loaded or last saved (null = unchanged)
+    record MetaChanges(@Nullable String customName, @Nullable Material icon, @Nullable Boolean locked,
+                       List<UUID> trusted, List<UUID> untrusted) {
+        boolean isEmpty() {
+            return customName == null && icon == null && locked == null && trusted.isEmpty() && untrusted.isEmpty();
+        }
+    }
+
+    MetaChanges metaChanges() {
+        List<UUID> trusted = new ArrayList<>();
+        for (UUID uuid : this.trustedPlayers) {
+            if (!this.savedTrusted.contains(uuid)) trusted.add(uuid);
+        }
+        List<UUID> untrusted = new ArrayList<>();
+        for (UUID uuid : this.savedTrusted) {
+            if (!this.trustedPlayers.contains(uuid)) untrusted.add(uuid);
+        }
+        return new MetaChanges(
+                this.customName.equals(this.savedName) ? null : this.customName,
+                this.icon == this.savedIcon ? null : this.icon,
+                this.locked == this.savedLocked ? null : this.locked,
+                trusted,
+                untrusted
+        );
+    }
+
+    void applyMetaChanges(MetaChanges changes) {
+        if (changes.customName() != null) this.customName = changes.customName();
+        if (changes.icon() != null) this.icon = changes.icon();
+        if (changes.locked() != null) this.locked = changes.locked();
+        List<UUID> trusted = new ArrayList<>(this.trustedPlayers);
+        trusted.removeAll(changes.untrusted());
+        for (UUID uuid : changes.trusted()) {
+            if (!trusted.contains(uuid)) trusted.add(uuid);
+        }
+        this.trustedPlayers = trusted;
+    }
+
+    private void markMetaSaved() {
+        this.savedName = this.customName;
+        this.savedIcon = this.icon;
+        this.savedTrusted = new ArrayList<>(this.trustedPlayers);
+        this.savedLocked = this.locked;
     }
 
     void copyMetaFrom(Vault other) {
@@ -308,6 +370,7 @@ public class Vault implements MaltsInventory {
         this.locked = source.locked;
         this.inventory = Bukkit.createInventory(this, source.inventory.getSize(), Text.mm(this.customName));
         this.inventory.setContents(VaultSession.cloneContents(source.inventory.getContents()));
+        markMetaSaved();
     }
 
     /**
